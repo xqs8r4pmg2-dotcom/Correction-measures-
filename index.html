@@ -197,6 +197,33 @@ details[open] summary::before{ content:"▾ "; }
 }
 .field input:focus{ border-color: var(--blue); }
 
+.warn{
+  display:none;
+  background: rgba(255,93,93,0.12);
+  border: 2px solid var(--danger);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  font-weight: 600;
+}
+.warn.show{ display:block; }
+.btn{
+  display:block; width:100%;
+  margin-top: 12px;
+  padding: 14px 12px;
+  border-radius: 8px;
+  border: none;
+  font-family: 'Noto Sans JP', 'IBM Plex Mono', sans-serif;
+  font-size: 15px; font-weight: 700;
+  cursor: pointer;
+}
+.btn.danger{ background: var(--danger); color:#1a1a1a; }
+.btn.save{ background: var(--blue); color:#0d0f11; }
+.btn:disabled{ opacity: 0.4; }
+.saved-note{ margin-top: 8px; font-size: 11.5px; color: var(--good); min-height: 1em; }
+
 footer{ text-align:center; color: var(--line); font-size: 11px; margin-top: 18px; }
 </style>
 </head>
@@ -224,6 +251,11 @@ footer{ text-align:center; color: var(--line); font-size: 11px; margin-top: 18px
     </div>
   </div>
 
+  <div class="warn" id="warnBox">
+    <div id="warnText">—</div>
+    <button class="btn danger" id="btnConfirm">—</button>
+  </div>
+
   <div class="result-hero">
     <div class="label" data-i18n="correctionLabel">Correção de Z (compensação)</div>
     <div class="value"><span id="deltaZ">—</span><span class="mm">mm</span></div>
@@ -234,6 +266,8 @@ footer{ text-align:center; color: var(--line); font-size: 11px; margin-top: 18px
   <div class="offset-card">
     <div class="k" data-i18n="newOffsetLabel">Novo offset da ferramenta</div>
     <div class="offset-final" id="newOffset">—</div>
+    <button class="btn save" id="btnSave" disabled data-i18n="saveBtn">Já coloquei na máquina · guardar este offset</button>
+    <div class="saved-note" id="savedNote"></div>
   </div>
 
   <div class="steps">
@@ -242,19 +276,14 @@ footer{ text-align:center; color: var(--line); font-size: 11px; margin-top: 18px
     <div class="line" id="s2">—</div>
     <div class="line" id="s3">—</div>
     <div class="line" id="s4">—</div>
-    <div class="line" id="s5">—</div>
   </div>
 
   <details>
-    <summary data-i18n="settingsSummary">Ajustar referência / alvo / offset base (raramente muda)</summary>
+    <summary data-i18n="settingsSummary">Ajustar ângulo / alvo / offset atual (fica guardado no aparelho)</summary>
     <div class="settings">
       <div class="field">
         <label data-i18n="angleLabel"><span>Ângulo incluído da ferramenta</span><span>graus</span></label>
         <input type="number" id="angle" value="60" step="0.1">
-      </div>
-      <div class="field">
-        <label data-i18n="refLabel"><span>Diâmetro de referência (centro)</span><span>mm</span></label>
-        <input type="number" id="refD" value="4.825" step="0.001">
       </div>
       <div class="field">
         <label data-i18n="targetLabel"><span>Diâmetro alvo (centro)</span><span>mm</span></label>
@@ -267,10 +296,14 @@ footer{ text-align:center; color: var(--line); font-size: 11px; margin-top: 18px
     </div>
   </details>
 
-  <footer data-i18n="footer">calculadora local · nenhum dado é enviado a servidores</footer>
+  <footer data-i18n="footer">calculadora local · os ajustes ficam só neste aparelho</footer>
 </div>
 
 <script>
+// Limite do aviso: se o medido estiver mais longe do alvo que isso (mm), pede confirmação.
+const WARN_LIMIT = 0.5;
+const STORE_KEY = 'correcaoZ.v1';
+
 const I18N = {
   pt: {
     title: "Correção Z Rápida",
@@ -280,24 +313,26 @@ const I18N = {
     promptEmpty: "Digite a medição acima",
     newOffsetLabel: "Novo offset da ferramenta",
     stepsTitle: "Passo a passo",
-    settingsSummary: "Ajustar referência / alvo / offset base (raramente muda)",
+    settingsSummary: "Ajustar ângulo / alvo / offset atual (fica guardado no aparelho)",
     angleLabel: ["Ângulo incluído da ferramenta", "graus"],
-    refLabel: ["Diâmetro de referência (centro)", "mm"],
     targetLabel: ["Diâmetro alvo (centro)", "mm"],
     offsetLabel: ["Offset Z atual cadastrado na máquina", "mm"],
-    footer: "calculadora local · nenhum dado é enviado a servidores",
+    footer: "calculadora local · os ajustes ficam só neste aparelho",
     tagDeepen: "Aprofundar",
     tagRetract: "Recuar",
     tagOk: "OK",
     dirDeepen: "Diâmetro menor que o alvo.",
     dirRetract: "Diâmetro maior que o alvo.",
     dirOk: "Diâmetro no alvo, sem correção.",
-    step1: (m,r,d) => `medido − ref &nbsp; ${m} − ${r} = <span class="hl">${d}</span>`,
+    step1: (m,t,d) => `medido − alvo &nbsp; ${m} − ${t} = <span class="hl">${d}</span>`,
     step2: (d,h) => `÷ 2 &nbsp; ${d} / 2 = <span class="hl">${h}</span>`,
-    step3: (h,f,z) => `× fator (1/tan) &nbsp; ${h} × ${f} = <span class="hl">${z}</span>`,
-    step4: (zr,zi,dz) => `correção = Z real − Z ideal &nbsp; ${zr} − ${zi} = <span class="hl">${dz}</span>`,
-    step5: (cur,dz,nw) => `novo offset = atual + correção &nbsp; ${cur} + (${dz}) = <span class="hl">${nw}</span>`,
+    step3: (h,f,c) => `× fator (1/tan) = correção &nbsp; ${h} × ${f} = <span class="hl">${c}</span>`,
+    step4: (cur,dz,nw) => `novo offset = atual + correção &nbsp; ${cur} + (${dz}) = <span class="hl">${nw}</span>`,
     correctionHint: "Digite este valor SOMANDO ao offset atual (respeite o sinal).",
+    warnText: (m,t,d) => `⚠ O medido (${m}) está ${d} mm longe do alvo (${t}). Confira se digitou certo (ponto no lugar certo?).`,
+    confirmBtn: "Está certo, mostrar a correção",
+    saveBtn: "Já coloquei na máquina · guardar este offset",
+    savedNote: (v) => `Offset guardado: ${v}. Na próxima medição, ele é o "atual".`,
   },
   ja: {
     title: "Z軸補正 クイック計算",
@@ -307,28 +342,53 @@ const I18N = {
     promptEmpty: "上に測定値を入力してください",
     newOffsetLabel: "新しい工具オフセット",
     stepsTitle: "計算手順",
-    settingsSummary: "基準値・目標値・オフセット設定(通常は変更不要)",
+    settingsSummary: "角度・目標値・現在のオフセット設定(この端末に保存されます)",
     angleLabel: ["工具の先端角度", "度"],
-    refLabel: ["基準径(中央値)", "mm"],
     targetLabel: ["目標径(中央値)", "mm"],
     offsetLabel: ["機械に登録されている現在のZオフセット", "mm"],
-    footer: "ローカル計算・データはサーバーに送信されません",
+    footer: "ローカル計算・設定はこの端末だけに保存されます",
     tagDeepen: "深く",
     tagRetract: "戻す",
     tagOk: "OK",
     dirDeepen: "径が目標より小さいです。",
     dirRetract: "径が目標より大きいです。",
     dirOk: "目標径通りです。補正不要。",
-    step1: (m,r,d) => `測定値 − 基準値 &nbsp; ${m} − ${r} = <span class="hl">${d}</span>`,
+    step1: (m,t,d) => `測定値 − 目標値 &nbsp; ${m} − ${t} = <span class="hl">${d}</span>`,
     step2: (d,h) => `÷ 2 &nbsp; ${d} / 2 = <span class="hl">${h}</span>`,
-    step3: (h,f,z) => `× 係数 (1/tan) &nbsp; ${h} × ${f} = <span class="hl">${z}</span>`,
-    step4: (zr,zi,dz) => `補正量 = 実測Z − 理想Z &nbsp; ${zr} − ${zi} = <span class="hl">${dz}</span>`,
-    step5: (cur,dz,nw) => `新オフセット = 現在値 + 補正量 &nbsp; ${cur} + (${dz}) = <span class="hl">${nw}</span>`,
+    step3: (h,f,c) => `× 係数 (1/tan) = 補正量 &nbsp; ${h} × ${f} = <span class="hl">${c}</span>`,
+    step4: (cur,dz,nw) => `新オフセット = 現在値 + 補正量 &nbsp; ${cur} + (${dz}) = <span class="hl">${nw}</span>`,
     correctionHint: "この値を現在のオフセットに「足し算」で入力してください(符号に注意)。",
+    warnText: (m,t,d) => `⚠ 測定値(${m})が目標(${t})から ${d} mm 離れています。入力ミスがないか確認してください(小数点の位置など)。`,
+    confirmBtn: "正しいので補正値を表示",
+    saveBtn: "機械に入力済み・このオフセットを保存",
+    savedNote: (v) => `保存しました: ${v}。次回はこれが「現在のオフセット」になります。`,
   }
 };
 
 let currentLang = 'pt';
+let confirmedValue = null;   // valor medido que o usuário confirmou mesmo estando longe do alvo
+let lastNewOffset = null;    // último "novo offset" calculado, para o botão guardar
+
+// --- guardar / carregar ajustes no aparelho (localStorage) ---
+const SAVED_FIELDS = ['angle', 'targetD', 'curOffset'];
+function loadSettings(){
+  try{
+    const raw = localStorage.getItem(STORE_KEY);
+    if(!raw) return;
+    const data = JSON.parse(raw);
+    SAVED_FIELDS.forEach(id => {
+      if(data[id] !== undefined && data[id] !== '') document.getElementById(id).value = data[id];
+    });
+    if(data.lang === 'pt' || data.lang === 'ja') currentLang = data.lang;
+  }catch(e){ /* sem armazenamento (ex.: modo privado): segue com os valores padrão */ }
+}
+function saveSettings(){
+  try{
+    const data = { lang: currentLang };
+    SAVED_FIELDS.forEach(id => { data[id] = document.getElementById(id).value; });
+    localStorage.setItem(STORE_KEY, JSON.stringify(data));
+  }catch(e){ /* ignora */ }
+}
 
 function applyLang(lang){
   currentLang = lang;
@@ -348,9 +408,12 @@ function applyLang(lang){
       el.textContent = val;
     }
   });
+  document.getElementById('btnConfirm').textContent = dict.confirmBtn;
   document.getElementById('btn-pt').classList.toggle('active', lang==='pt');
   document.getElementById('btn-ja').classList.toggle('active', lang==='ja');
   document.documentElement.lang = lang === 'pt' ? 'pt-BR' : 'ja';
+  document.getElementById('savedNote').textContent = '';
+  saveSettings();
   calc();
 }
 
@@ -366,49 +429,54 @@ function fmtSigned(n){
   return (r < 0 ? '-' : '+') + s;
 }
 
+function clearResults(dict){
+  document.getElementById('deltaZ').textContent = '—';
+  document.getElementById('newOffset').textContent = '—';
+  document.getElementById('direction').textContent = dict.promptEmpty;
+  document.getElementById('correctionHint').textContent = '';
+  ['s1','s2','s3','s4'].forEach(id => document.getElementById(id).textContent = '—');
+  document.getElementById('btnSave').disabled = true;
+  lastNewOffset = null;
+}
+
 function calc(){
   const dict = I18N[currentLang];
   const measured = parseFloat(document.getElementById('measured').value);
   const angle = parseFloat(document.getElementById('angle').value);
-  const refD = parseFloat(document.getElementById('refD').value);
   const targetD = parseFloat(document.getElementById('targetD').value);
   const curOffset = parseFloat(document.getElementById('curOffset').value);
 
-  const deltaZEl = document.getElementById('deltaZ');
-  const dirEl = document.getElementById('direction');
-  const hintEl = document.getElementById('correctionHint');
-  const newOffsetEl = document.getElementById('newOffset');
+  const warnBox = document.getElementById('warnBox');
+  warnBox.classList.remove('show');
 
-  if(isNaN(measured) || isNaN(angle) || isNaN(refD) || isNaN(targetD) || isNaN(curOffset) || angle<=0 || angle>=180){
-    deltaZEl.textContent = '—';
-    newOffsetEl.textContent = '—';
-    dirEl.textContent = dict.promptEmpty;
-    hintEl.textContent = '';
-    document.getElementById('s1').textContent = '—';
-    document.getElementById('s2').textContent = '—';
-    document.getElementById('s3').textContent = '—';
-    document.getElementById('s4').textContent = '—';
-    document.getElementById('s5').textContent = '—';
+  if(isNaN(measured) || isNaN(angle) || isNaN(targetD) || isNaN(curOffset) || angle<=0 || angle>=180){
+    clearResults(dict);
     return;
   }
 
-  const tanHalf = Math.tan(toRad(angle/2));
-  const factor = 1/tanHalf;
+  // aviso de valor fora do normal (provável erro de digitação)
+  const dist = Math.abs(measured - targetD);
+  if(dist > WARN_LIMIT && confirmedValue !== measured){
+    document.getElementById('warnText').textContent = dict.warnText(fmt(measured), fmt(targetD), fmt(dist));
+    warnBox.classList.add('show');
+    clearResults(dict);
+    return;
+  }
 
-  const diff = measured - refD;
-  const half = diff/2;
-  const zReal = half * factor;
-  const zIdeal = ((targetD - refD)/2) * factor;
+  const factor = 1 / Math.tan(toRad(angle/2));
 
   // correção com sinal: exatamente o que deve ser SOMADO ao offset atual.
   // negativo = aprofunda (peça saiu menor que o alvo) · positivo = recua (peça saiu maior que o alvo)
-  const correction = zReal - zIdeal;
+  const diff = measured - targetD;
+  const half = diff / 2;
+  const correction = half * factor;
   const newOffset = curOffset + correction;
 
-  deltaZEl.textContent = fmtSigned(correction);
-  newOffsetEl.textContent = fmtSigned(newOffset);
-  hintEl.textContent = dict.correctionHint;
+  document.getElementById('deltaZ').textContent = fmtSigned(correction);
+  document.getElementById('newOffset').textContent = fmtSigned(newOffset);
+  document.getElementById('correctionHint').textContent = dict.correctionHint;
 
+  const dirEl = document.getElementById('direction');
   if(Math.abs(correction) < 0.0005){
     dirEl.innerHTML = `<span class="tag zero">${dict.tagOk}</span> ${dict.dirOk}`;
   } else if(correction < 0){
@@ -417,16 +485,41 @@ function calc(){
     dirEl.innerHTML = `<span class="tag retract">${dict.tagRetract}</span> ${dict.dirRetract}`;
   }
 
-  document.getElementById('s1').innerHTML = dict.step1(fmt(measured), fmt(refD), fmtSigned(diff));
+  document.getElementById('s1').innerHTML = dict.step1(fmt(measured), fmt(targetD), fmtSigned(diff));
   document.getElementById('s2').innerHTML = dict.step2(fmtSigned(diff), fmtSigned(half));
-  document.getElementById('s3').innerHTML = dict.step3(fmtSigned(half), fmt(factor), fmtSigned(zReal));
-  document.getElementById('s4').innerHTML = dict.step4(fmtSigned(zReal), fmtSigned(zIdeal), fmtSigned(correction));
-  document.getElementById('s5').innerHTML = dict.step5(fmtSigned(curOffset), fmtSigned(correction), fmtSigned(newOffset));
+  document.getElementById('s3').innerHTML = dict.step3(fmtSigned(half), fmt(factor), fmtSigned(correction));
+  document.getElementById('s4').innerHTML = dict.step4(fmtSigned(curOffset), fmtSigned(correction), fmtSigned(newOffset));
+
+  lastNewOffset = Math.round(newOffset*1000)/1000;
+  document.getElementById('btnSave').disabled = Math.abs(correction) < 0.0005;
 }
 
-document.querySelectorAll('input').forEach(el => el.addEventListener('input', calc));
+document.getElementById('btnConfirm').addEventListener('click', () => {
+  confirmedValue = parseFloat(document.getElementById('measured').value);
+  calc();
+});
+
+// "Já coloquei na máquina": o novo offset vira o offset atual e fica guardado
+document.getElementById('btnSave').addEventListener('click', () => {
+  if(lastNewOffset === null) return;
+  const saved = lastNewOffset.toFixed(3);
+  document.getElementById('curOffset').value = saved;
+  document.getElementById('measured').value = '';
+  confirmedValue = null;
+  saveSettings();
+  calc();
+  document.getElementById('savedNote').textContent = I18N[currentLang].savedNote(fmtSigned(parseFloat(saved)));
+});
+
+document.getElementById('measured').addEventListener('input', () => {
+  document.getElementById('savedNote').textContent = '';
+  calc();
+});
+SAVED_FIELDS.forEach(id => document.getElementById(id).addEventListener('input', () => { saveSettings(); calc(); }));
+
+loadSettings();
 document.getElementById('measured').focus();
-applyLang('pt');
+applyLang(currentLang);
 </script>
 
 </body>
